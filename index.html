@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ultimate Auto-Play AI Chess (Depth 14)</title>
+    <link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #121212;
+            color: #e0e0e0;
+            margin: 0;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        
+        /* Setup Screen */
+        #setup-screen {
+            margin-top: 50px;
+            text-align: center;
+            background: #1e1e1e;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            width: 90%;
+            max-width: 350px;
+        }
+        #setup-screen h2 { color: #4CAF50; margin-top: 0; }
+        .btn {
+            background-color: #f2f2f2;
+            color: #111;
+            border: none;
+            padding: 15px 20px;
+            font-size: 18px;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 10px 0;
+            font-weight: bold;
+            width: 100%;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+        .btn.black { background-color: #222; color: #fff; border: 1px solid #444; }
+
+        /* Game Screen */
+        #game-screen { display: none; width: 100%; max-width: 450px; }
+        
+        /* Dashboard */
+        .dashboard {
+            background-color: #1e1e1e;
+            padding: 10px 15px;
+            border-radius: 10px;
+            margin-bottom: 10px;
+            border: 1px solid #333;
+        }
+        .dashboard h2 { margin: 0 0 10px 0; font-size: 18px; text-align: center; color: #4CAF50; }
+        
+        .info-row { margin: 8px 0; padding: 10px; background: #2a2a2a; border-radius: 8px; display: flex; flex-direction: column; }
+        .info-label { font-size: 13px; color: #aaa; margin-bottom: 3px; font-weight: bold; }
+        
+        .move-text { color: #00FF00; font-size: 20px; font-weight: bold; }
+        .move-text.waiting { color: #FFA500; font-size: 16px; }
+        .move-subtext { font-size: 12px; color: #888; font-weight: normal; margin-left: 5px; }
+
+        .status-box { text-align: center; margin-top: 10px; font-size: 16px; font-weight: bold; padding: 5px; border-radius: 5px;}
+
+        /* Action Bar (Undo/Redo) */
+        .action-bar {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            margin-bottom: 10px;
+        }
+        .action-btn {
+            background-color: #2a2a2a;
+            color: #fff;
+            border: 1px solid #444;
+            padding: 10px;
+            border-radius: 8px;
+            cursor: pointer;
+            flex: 1;
+            margin: 0 5px;
+            font-weight: bold;
+            font-size: 14px;
+        }
+        .action-btn:active { background-color: #444; }
+
+        /* Board Area & Notations */
+        .board-container { display: flex; flex-direction: column; width: 100%; }
+        .board-wrapper { display: flex; flex-direction: row; width: 100%; }
+        .notation-col { display: flex; flex-direction: column; justify-content: space-around; width: 20px; font-weight: bold; color: #aaa; font-size: 12px; text-align: right; padding-right: 5px; box-sizing: border-box; }
+        #board { flex-grow: 1; }
+        .bottom-wrapper { display: flex; flex-direction: row; width: 100%; margin-top: 5px; }
+        .spacer { width: 20px; }
+        .notation-row { display: flex; flex-direction: row; flex-grow: 1; font-weight: bold; color: #aaa; font-size: 12px; }
+        .notation-row div { flex: 1; text-align: center; }
+
+        /* Captured Pieces Areas */
+        .captured-container {
+            display: flex;
+            flex-wrap: wrap;
+            min-height: 25px;
+            background: #1a1a1a;
+            border-radius: 5px;
+            padding: 5px;
+            margin: 5px 0 5px 20px;
+            align-items: center;
+        }
+        .captured-piece { width: 20px; height: 20px; margin-right: -5px; }
+    </style>
+</head>
+<body>
+
+    <div id="setup-screen">
+        <h2>♟️ Ultimate AI Helper</h2>
+        <p style="color: #aaa; margin-bottom: 20px;">Which side are you playing?</p>
+        <button class="btn" onclick="startGame('w')">Play as White</button>
+        <button class="btn black" onclick="startGame('b')">Play as Black</button>
+    </div>
+
+    <div id="game-screen">
+        <div class="dashboard">
+            <h2>🧠 AI Calculations</h2>
+            
+            <div class="info-row">
+                <span class="info-label">Opponent's Next Move:</span>
+                <span id="predicted-move" class="move-text waiting">Waiting...</span>
+            </div>
+
+            <div class="info-row">
+                <span class="info-label">Your Best Move:</span>
+                <span id="best-move" class="move-text waiting">Waiting...</span>
+            </div>
+            
+            <div id="status-container" class="status-box" style="background: #2a2a2a; color: #fff;">
+                Status: <span id="status">Turn: White</span>
+            </div>
+        </div>
+
+        <div class="action-bar">
+            <button class="action-btn" onclick="undoMove()">⏪ Undo</button>
+            <button class="action-btn" onclick="redoMove()">Redo ⏩</button>
+        </div>
+
+        <div class="board-container">
+            <div id="top-captured" class="captured-container"></div>
+            
+            <div class="board-wrapper">
+                <div id="numbers-col" class="notation-col"></div>
+                <div id="board"></div>
+            </div>
+            
+            <div class="bottom-wrapper">
+                <div class="spacer"></div>
+                <div id="letters-row" class="notation-row"></div>
+            </div>
+            
+            <div id="bottom-captured" class="captured-container"></div>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+    <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+
+    <script>
+        var board = null;
+        var game = new Chess();
+        var stockfishWorker;
+        var userColor = 'w';
+        var autoMoveTimer = null;
+        var redoStack = [];
+
+        var predictedEl = document.getElementById('predicted-move');
+        var bestMoveEl = document.getElementById('best-move');
+        var statusEl = document.getElementById('status');
+        var statusContainer = document.getElementById('status-container');
+
+        var startingPieces = { p: 8, n: 2, b: 2, r: 2, q: 1, P: 8, N: 2, B: 2, R: 2, Q: 1 };
+
+        // Initialize Stockfish
+        var stockfishUrl = 'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.0/stockfish.js';
+        fetch(stockfishUrl)
+            .then(response => response.text())
+            .then(scriptText => {
+                var blob = new Blob([scriptText], {type: 'application/javascript'});
+                stockfishWorker = new Worker(URL.createObjectURL(blob));
+                
+                stockfishWorker.onmessage = function(event) {
+                    if (event.data && event.data.includes('bestmove')) {
+                        var parts = event.data.split(' ');
+                        var bestmove = '';
+                        var ponder = ''; 
+                        
+                        for (var i = 0; i < parts.length; i++) {
+                            if (parts[i] === 'bestmove') bestmove = parts[i+1];
+                            if (parts[i] === 'ponder') ponder = parts[i+1];
+                        }
+
+                        var formatMove = (m) => m ? m.substring(0,2) + " ➡️ " + m.substring(2,4) : "--";
+
+                        if (game.turn() === userColor) {
+                            bestMoveEl.innerHTML = formatMove(bestmove);
+                            bestMoveEl.className = "move-text";
+                            predictedEl.innerHTML = ponder ? formatMove(ponder) + "<span class='move-subtext'>(Expected)</span>" : "--";
+                            predictedEl.className = "move-text waiting";
+
+                            // 0.5-SECOND AUTO-MOVE LOGIC
+                            clearTimeout(autoMoveTimer);
+                            autoMoveTimer = setTimeout(function() {
+                                if (game.game_over() || game.turn() !== userColor) return;
+                                
+                                var from = bestmove.substring(0, 2);
+                                var to = bestmove.substring(2, 4);
+                                var promo = bestmove.length > 4 ? bestmove[4] : 'q'; 
+                                
+                                var moveResult = game.move({ from: from, to: to, promotion: promo });
+                                if (moveResult) {
+                                    redoStack = []; 
+                                    board.position(game.fen());
+                                    updateStatus();
+                                    getBestMove();
+                                }
+                            }, 500); // 0.5s delay
+
+                        } else {
+                            predictedEl.innerHTML = formatMove(bestmove);
+                            predictedEl.className = "move-text";
+                            bestMoveEl.innerHTML = ponder ? formatMove(ponder) + "<span class='move-subtext'>(Response)</span>" : "--";
+                            bestMoveEl.className = "move-text waiting";
+                        }
+                    }
+                };
+            });
+
+        function startGame(color) {
+            userColor = color;
+            document.getElementById('setup-screen').style.display = 'none';
+            document.getElementById('game-screen').style.display = 'block';
+
+            var config = {
+                draggable: true,
+                position: 'start',
+                orientation: color === 'w' ? 'white' : 'black',
+                showNotation: false, 
+                pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
+                onDragStart: onDragStart,
+                onDrop: onDrop,
+                onSnapEnd: onSnapEnd
+            };
+            
+            board = Chessboard('board', config);
+            renderNotation();
+            updateStatus();
+            getBestMove();
+            
+            window.addEventListener('resize', board.resize);
+        }
+
+        function undoMove() {
+            clearTimeout(autoMoveTimer); 
+            var move = game.undo();
+            if (move) {
+                redoStack.push(move);
+                board.position(game.fen());
+                updateStatus();
+                getBestMove();
+            }
+        }
+
+        function redoMove() {
+            clearTimeout(autoMoveTimer);
+            if (redoStack.length > 0) {
+                var move = redoStack.pop();
+                game.move(move);
+                board.position(game.fen());
+                updateStatus();
+                getBestMove();
+            }
+        }
+
+        function renderNotation() {
+            var letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+            var numbers = ['8', '7', '6', '5', '4', '3', '2', '1'];
+            
+            if (userColor === 'b') {
+                letters.reverse();
+                numbers.reverse();
+            }
+            
+            document.getElementById('letters-row').innerHTML = letters.map(l => `<div>${l}</div>`).join('');
+            document.getElementById('numbers-col').innerHTML = numbers.map(n => `<div>${n}</div>`).join('');
+        }
+
+        function getBestMove() {
+            if (!stockfishWorker || game.game_over()) return;
+            
+            if (game.turn() === userColor) {
+                bestMoveEl.innerText = "Calculating...";
+                bestMoveEl.className = "move-text waiting";
+            } else {
+                predictedEl.innerText = "Calculating...";
+                predictedEl.className = "move-text waiting";
+            }
+
+            stockfishWorker.postMessage("position fen " + game.fen());
+            
+            // DEPTH SET TO 14 FOR THE PERFECT BALANCE OF SPEED AND POWER
+            stockfishWorker.postMessage("go depth 14"); 
+        }
+
+        function onDragStart (source, piece, position, orientation) {
+            if (game.game_over()) return false;
+            clearTimeout(autoMoveTimer);
+        }
+
+        function onDrop (source, target) {
+            clearTimeout(autoMoveTimer); 
+
+            var move = game.move({ from: source, to: target, promotion: 'q' });
+
+            if (move === null) return 'snapback';
+
+            redoStack = []; 
+            updateStatus();
+            getBestMove();
+        }
+
+        function onSnapEnd () {
+            board.position(game.fen());
+        }
+
+        function updateCapturedPieces() {
+            var fen = game.fen().split(' ')[0];
+            var currentCounts = { p:0, n:0, b:0, r:0, q:0, P:0, N:0, B:0, R:0, Q:0 };
+            
+            for (var i = 0; i < fen.length; i++) {
+                if (currentCounts[fen[i]] !== undefined) currentCounts[fen[i]]++;
+            }
+
+            var whiteCapturedHTML = ''; 
+            var blackCapturedHTML = ''; 
+
+            var blackPieces = ['q', 'r', 'b', 'n', 'p'];
+            blackPieces.forEach(p => {
+                var missing = startingPieces[p] - currentCounts[p];
+                for(var j = 0; j < missing; j++) {
+                    whiteCapturedHTML += `<img src="https://chessboardjs.com/img/chesspieces/wikipedia/b${p.toUpperCase()}.png" class="captured-piece">`;
+                }
+            });
+
+            var whitePieces = ['Q', 'R', 'B', 'N', 'P'];
+            whitePieces.forEach(p => {
+                var missing = startingPieces[p] - currentCounts[p];
+                for(var j = 0; j < missing; j++) {
+                    blackCapturedHTML += `<img src="https://chessboardjs.com/img/chesspieces/wikipedia/w${p}.png" class="captured-piece">`;
+                }
+            });
+
+            if (userColor === 'w') {
+                document.getElementById('bottom-captured').innerHTML = whiteCapturedHTML;
+                document.getElementById('top-captured').innerHTML = blackCapturedHTML;
+            } else {
+                document.getElementById('bottom-captured').innerHTML = blackCapturedHTML;
+                document.getElementById('top-captured').innerHTML = whiteCapturedHTML;
+            }
+        }
+
+        function updateStatus () {
+            var colorName = game.turn() === 'b' ? 'Black' : 'White';
+            var statusStr = "";
+            var isUser = (game.turn() === userColor);
+
+            statusContainer.style.background = "#2a2a2a";
+            
+            if (game.in_checkmate()) {
+                statusStr = "CHECKMATE! " + (game.turn() === 'w' ? 'Black' : 'White') + " wins!";
+                statusContainer.style.background = "#aa0000"; 
+                bestMoveEl.innerText = "Game Over";
+                predictedEl.innerText = "Game Over";
+                clearTimeout(autoMoveTimer);
+            } 
+            else if (game.in_draw()) {
+                statusStr = "Game Drawn";
+                clearTimeout(autoMoveTimer);
+            } 
+            else {
+                statusStr = colorName + "'s Turn " + (isUser ? "(Auto-Moving in 0.5s)" : "(Enter Opponent Move)");
+                if (game.in_check()) {
+                    statusStr += " - CHECK!";
+                    statusContainer.style.background = "#b8860b"; 
+                }
+            }
+            
+            statusEl.innerText = statusStr;
+            updateCapturedPieces(); 
+        }
+    </script>
+</body>
+</html>
