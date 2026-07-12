@@ -115,13 +115,46 @@
 
     <div id="setup-screen">
         <h2>♟️ Ultimate AI Helper</h2>
-        <p style="color: #aaa; margin-bottom: 20px;">Which side are you playing?</p>
-        <button class="btn" onclick="startGame('w')">Play as White</button>
-        <button class="btn black" onclick="startGame('b')">Play as Black</button>
+        
+        <!-- Standard Options Screen -->
+        <div id="initial-options">
+            <p style="color: #aaa; margin-bottom: 20px;">Choose Game Type:</p>
+            <button class="btn" onclick="startGame('w')">Play as White (Start)</button>
+            <button class="btn black" onclick="startGame('b')">Play as Black (Start)</button>
+            <hr style="border: 0; border-top: 1px solid #333; margin: 20px 0;">
+            <button class="btn" style="background-color: #4CAF50; color: white;" onclick="showHalfwayOptions()">🛠️ Halfway Game Setup</button>
+        </div>
+
+        <!-- Halfway Selection Submenu -->
+        <div id="halfway-options" style="display: none;">
+            <p style="color: #aaa; margin-bottom: 20px;">Which side are you playing in this halfway game?</p>
+            <button class="btn" onclick="startSetup('w')">Play as White</button>
+            <button class="btn black" onclick="startSetup('b')">Play as Black</button>
+            <button class="btn" style="background-color: #444; color: #fff; font-size: 14px; padding: 10px; margin-top: 15px;" onclick="backToMainSetup()">⬅️ Back</button>
+        </div>
     </div>
 
     <div id="game-screen">
-        <div class="dashboard">
+        <!-- Setup Control Dashboard (Only visible during setup mode) -->
+        <div id="setup-dashboard" class="dashboard" style="display: none;">
+            <h2>⚙️ Board Setup Mode</h2>
+            <p style="font-size: 13px; color: #aaa; text-align: center; margin: 0 0 12px 0;">Drag pieces to position them. Drag pieces off the board to remove them.</p>
+            <div class="info-row" style="flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 12px;">
+                <span class="info-label" style="margin: 0;">Next Turn:</span>
+                <select id="setup-turn" style="background: #333; color: #fff; border: 1px solid #555; padding: 6px 10px; border-radius: 6px; font-weight: bold; cursor: pointer;">
+                    <option value="w">White to Move</option>
+                    <option value="b">Black to Move</option>
+                </select>
+            </div>
+            <div style="display: flex; gap: 10px; margin-top: 10px;">
+                <button class="action-btn" style="margin: 0;" onclick="board.clear()">🧹 Clear Board</button>
+                <button class="action-btn" style="margin: 0;" onclick="board.start()">🔄 Reset Default</button>
+            </div>
+            <button class="btn" style="background-color: #4CAF50; color: #fff; margin: 12px 0 0 0; padding: 12px;" onclick="finalizeSetup()">▶️ Start From This Position</button>
+        </div>
+
+        <!-- Active AI Dashboard -->
+        <div id="ai-dashboard" class="dashboard">
             <h2>🧠 AI Calculations</h2>
             
             <div class="info-row">
@@ -172,6 +205,7 @@
         var userColor = 'w';
         var autoMoveTimer = null;
         var redoStack = [];
+        var isSetupMode = false;
 
         var predictedEl = document.getElementById('predicted-move');
         var bestMoveEl = document.getElementById('best-move');
@@ -189,6 +223,8 @@
                 stockfishWorker = new Worker(URL.createObjectURL(blob));
                 
                 stockfishWorker.onmessage = function(event) {
+                    if (isSetupMode) return; // Ignore calculation messages if setting up pieces
+
                     if (event.data && event.data.includes('bestmove')) {
                         var parts = event.data.split(' ');
                         var bestmove = '';
@@ -223,7 +259,7 @@
                                     updateStatus();
                                     getBestMove();
                                 }
-                            }, 500); // 0.5s delay
+                            }, 500); 
 
                         } else {
                             predictedEl.innerHTML = formatMove(bestmove);
@@ -235,10 +271,102 @@
                 };
             });
 
-        function startGame(color) {
+        // Submenu Control Functions
+        function showHalfwayOptions() {
+            document.getElementById('initial-options').style.display = 'none';
+            document.getElementById('halfway-options').style.display = 'block';
+        }
+
+        function backToMainSetup() {
+            document.getElementById('halfway-options').style.display = 'none';
+            document.getElementById('initial-options').style.display = 'block';
+        }
+
+        // Activates the Manual Board Editing layout
+        function startSetup(color) {
             userColor = color;
+            isSetupMode = true;
+
             document.getElementById('setup-screen').style.display = 'none';
             document.getElementById('game-screen').style.display = 'block';
+            
+            // Toggle proper Dashboards
+            document.getElementById('setup-dashboard').style.display = 'block';
+            document.getElementById('ai-dashboard').style.display = 'none';
+            document.querySelector('.action-bar').style.display = 'none';
+
+            var config = {
+                draggable: true,
+                dropOffBoard: 'trash',
+                sparePieces: true,
+                position: 'start', // Start with a default array so editing is easier
+                orientation: color === 'w' ? 'white' : 'black',
+                showNotation: false, 
+                pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png'
+            };
+            
+            board = Chessboard('board', config);
+            renderNotation();
+            
+            window.addEventListener('resize', board.resize);
+        }
+
+        // Validates manually arranged board layout and drops right into the AI system
+        function finalizeSetup() {
+            var pieceFen = board.fen();
+            var nextTurn = document.getElementById('setup-turn').value;
+            
+            // Generate full FEN string parameters for parsing
+            var fullFen = pieceFen + " " + nextTurn + " KQkq - 0 1";
+            var validation = game.validate_fen(fullFen);
+            
+            // If setup fails due to castling rules, fall back to basic layout status check
+            if (!validation.valid) {
+                fullFen = pieceFen + " " + nextTurn + " - - 0 1";
+                validation = game.validate_fen(fullFen);
+            }
+            
+            if (!validation.valid) {
+                alert("Invalid Position Layout! Make sure both Kings exist on the board and no pawns sit on rows 1 or 8.");
+                return;
+            }
+            
+            // Sync engine status context variables
+            game.load(fullFen);
+            isSetupMode = false;
+            
+            // Toggle back UI environments
+            document.getElementById('setup-dashboard').style.display = 'none';
+            document.getElementById('ai-dashboard').style.display = 'block';
+            document.querySelector('.action-bar').style.display = 'flex';
+            
+            // Re-build standard locking gameplay board config
+            var config = {
+                draggable: true,
+                position: pieceFen,
+                orientation: userColor === 'w' ? 'white' : 'black',
+                showNotation: false, 
+                pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
+                onDragStart: onDragStart,
+                onDrop: onDrop,
+                onSnapEnd: onSnapEnd
+            };
+            board = Chessboard('board', config);
+            
+            // Wake engine logic cycles up immediately
+            redoStack = []; 
+            updateStatus();
+            getBestMove();
+        }
+
+        function startGame(color) {
+            userColor = color;
+            isSetupMode = false;
+            document.getElementById('setup-screen').style.display = 'none';
+            document.getElementById('game-screen').style.display = 'block';
+            document.getElementById('setup-dashboard').style.display = 'none';
+            document.getElementById('ai-dashboard').style.display = 'block';
+            document.querySelector('.action-bar').style.display = 'flex';
 
             var config = {
                 draggable: true,
@@ -260,6 +388,7 @@
         }
 
         function undoMove() {
+            if (isSetupMode) return;
             clearTimeout(autoMoveTimer); 
             var move = game.undo();
             if (move) {
@@ -271,6 +400,7 @@
         }
 
         function redoMove() {
+            if (isSetupMode) return;
             clearTimeout(autoMoveTimer);
             if (redoStack.length > 0) {
                 var move = redoStack.pop();
@@ -295,7 +425,7 @@
         }
 
         function getBestMove() {
-            if (!stockfishWorker || game.game_over()) return;
+            if (!stockfishWorker || game.game_over() || isSetupMode) return;
             
             if (game.turn() === userColor) {
                 bestMoveEl.innerText = "Calculating...";
@@ -306,17 +436,16 @@
             }
 
             stockfishWorker.postMessage("position fen " + game.fen());
-            
-            // DEPTH SET TO 14 FOR THE PERFECT BALANCE OF SPEED AND POWER
             stockfishWorker.postMessage("go depth 14"); 
         }
 
         function onDragStart (source, piece, position, orientation) {
-            if (game.game_over()) return false;
+            if (game.game_over() || isSetupMode) return false;
             clearTimeout(autoMoveTimer);
         }
 
         function onDrop (source, target) {
+            if (isSetupMode) return;
             clearTimeout(autoMoveTimer); 
 
             var move = game.move({ from: source, to: target, promotion: 'q' });
